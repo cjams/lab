@@ -1,0 +1,42 @@
+[project]
+name = "lab"
+version = "0.1.0"
+description = "Mechanistic interpretability & AI alignment research lab"
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "interp-engine>=1.14.3",
+    "lab-core",
+    "logit-lens",
+    "neuron-hunting",
+    "j-lens",
+    "nla",
+    "saes",
+]
+
+[project.optional-dependencies]
+vllm = [
+    "interp-engine[vllm]>=1.14.3",
+]
+dev = [
+    "pytest>=8.3.1",
+    "ruff>=0.16.2",
+]
+
+[tool.uv.workspace]
+members = ["lib/*", "tool/*"]
+
+[tool.uv.sources]
+lab-core = { workspace = true }
+logit-lens = { workspace = true }
+neuron-hunting = { workspace = true }
+j-lens = { workspace = true }
+nla = { workspace = true }
+saes = { workspace = true }
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.pytest.ini_options]
+testpaths = ["lib", "tool", "experiments"]

@@ -1,64 +1,56 @@
 # lab.connorjdavis.com
 
-Interactive research writeups. Essays stay on Substack (www.connorjdavis.com);
-this site hosts the versions with figures you can play with.
+Mechanistic interpretability & AI alignment research lab, paired with an interactive writeup site (`website/`).
 
-Astro + MDX, with React islands for visualizations. Static output, no server.
+## Structure
 
-## Develop
-
-```sh
-npm install
-npm run dev        # http://localhost:4321, drafts visible
-npm run check      # type-check
-npm run build      # -> dist/, drafts excluded
+```
+.
+├── lib/                    # Shared core libraries (uv workspace)
+│   └── lab_core/           # Engine helpers, model loading, activation capture, website export
+├── tool/                   # Interpretability tools built on interp-engine & lab_core
+│   ├── logit_lens/         # Efficient batched logit lens (top-k, entropy, KL-to-final, tracking)
+│   ├── neuron_hunting/     # Goodfire-style neuron scanning, mode probing & causal interventions
+│   ├── j_lens/             # Jacobian Lens (J-space decoding & causal testing)
+│   ├── nla/                # Natural Language Autoencoders (Activation Verbalizer / Reconstructor)
+│   └── saes/               # Sparse Autoencoder loading, feature extraction & steering
+├── demos/                  # Quick smoke tests & interactive CLI demos for tools
+├── experiments/            # Real, self-contained research experiments
+│   └── 001_neuron_hunting/ # Starter Goodfire-style neuron hunting pipeline
+├── data/                   # Local datasets & activation caches (gitignored)
+├── runs/                   # Experiment outputs, reports & logs (gitignored)
+└── website/                # Astro + MDX + React interactive writeups (lab.connorjdavis.com)
 ```
 
-Requires Node >= 22.12 (pinned in `.node-version`).
+## Setup
 
-## Write a paper
+### Research Environment (`uv`)
 
-Copy `src/content/papers/anatomy-of-a-writeup.mdx` to a new `<slug>.mdx`. It
-appears at `/papers/<slug>/`. Frontmatter: `title`, `subtitle`, `date`,
-`abstract`, `substack` (companion post URL), `draft`.
+```sh
+# Install core workspace + interp-engine
+uv sync
 
-Building blocks:
+# Or include vLLM backend (recommended on NVIDIA GB10 nodes for high-throughput scans)
+uv sync --extra vllm
 
-| Component | Use |
-| --- | --- |
-| `<Figure width="text\|wide\|full">` | Auto-numbered figure; caption in `<Fragment slot="caption">` |
-| `<Sidenote>` | Margin note on desktop, indented aside on mobile |
-| `<Scrolly id>` + `<Step>` | Sticky graphic, steps scroll past; active step → `scrollySteps[id]` |
-| `$...$`, `$$...$$` | KaTeX math |
+# Include dev tools (pytest, ruff)
+uv sync --extra dev
+```
 
-Visualizations live in `src/viz/`. Hydrate with `client:visible` so they
-only load when scrolled to. Patterns to copy:
+### Run Starter Experiment (Neuron Hunting)
 
-- `TemperatureSoftmax` — explorable: controls → derived state → animated marks.
-- `AttentionMatrix` — linked views: one hover state drives two SVG views.
-- `EmbeddingCloud` — canvas scene: thousands of points, rAF loop, drag to rotate,
-  driven by a `Scrolly`. Swap `build()` for real data exported from a notebook.
+```sh
+uv run python experiments/001_neuron_hunting/run.py --model Qwen/Qwen3-0.6B --layer 12
+```
 
-Colors come from CSS tokens in `src/styles/global.css` (`--c1`…`--c6`, `--ink`,
-`--muted`, `--grid`), which switch with light/dark mode. SVG uses `var(--c1)`
-directly; canvas reads them through `usePalette()` in `src/lib/palette.ts`.
+### Interactive Website (`website/`)
 
-Cross-island state goes through nanostores (`src/lib/store.ts`).
+```sh
+cd website
+npm install
+npm run dev        # http://localhost:4321
+npm run check      # type-check
+npm run build      # -> dist/
+```
 
-Data: put large precomputed JSON/binary in `public/data/` and `fetch()` it
-from the island, rather than importing it into the bundle.
-
-## Deploy (GitHub Pages)
-
-`.github/workflows/deploy.yml` builds and deploys on every push to `main`.
-
-One-time setup:
-
-1. Push this repo to GitHub.
-2. Repo → Settings → Pages → Source: **GitHub Actions**.
-3. Route 53 → hosted zone `connorjdavis.com` → create record:
-   `lab` / CNAME / `<github-username>.github.io`. The Substack records (`www`, apex) are untouched.
-4. Repo → Settings → Pages → Custom domain: `lab.connorjdavis.com`, then tick
-   **Enforce HTTPS** once the certificate is issued (can take up to an hour).
-5. Recommended: GitHub → Settings (account) → Pages → verify `connorjdavis.com`,
-   so no other GitHub user can claim your subdomains.
+See [website/README.md](website/README.md) for authoring interactive writeups and exporting data from experiments into `website/public/data/`.

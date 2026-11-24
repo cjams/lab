@@ -1,0 +1,17 @@
+[project]
+name = "neuron-hunting"
+version = "0.1.0"
+description = "Goodfire-style neuron scanning, mode probing, and causal intervention tooling"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "lab-core",
+    "interp-engine>=1.14.3",
+    "torch>=2.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/neuron_hunting"]
