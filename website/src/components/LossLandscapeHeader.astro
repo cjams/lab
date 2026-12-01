@@ -1,0 +1,479 @@
+---
+// Full-bleed interactive loss-landscape backdrop spanning the homepage header.
+// Renders slow marching-squares iso-loss contours, a sparse negative-gradient
+// vector field (-∇L), and gentle momentum-descent trajectories.
+---
+
+<div class="landscape-backdrop">
+  <canvas
+    id="loss-landscape-canvas"
+    class="landscape-canvas"
+    aria-label="Interactive loss landscape contour and gradient descent visualization"
+    role="img"
+  ></canvas>
+</div>
+
+<script is:inline>
+  (() => {
+    const canvas = document.getElementById('loss-landscape-canvas');
+    if (!(canvas instanceof HTMLCanvasElement)) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const banner = canvas.closest('.site-banner') || canvas.parentElement;
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    let palette = {
+      bg: '#161920',
+      grid: '#303644',
+      muted: '#8f96a4',
+      c1: '#f0bf4c',
+      c2: '#60a5fa',
+      c3: '#2dd4bf',
+    };
+
+    function readPalette() {
+      const s = getComputedStyle(document.documentElement);
+      const get = (k, fb) => s.getPropertyValue(k).trim() || fb;
+      palette = {
+        bg: get('--bg', palette.bg),
+        grid: get('--grid', palette.grid),
+        muted: get('--muted', palette.muted),
+        c1: get('--c1', palette.c1),
+        c2: get('--c2', palette.c2),
+        c3: get('--c3', palette.c3),
+      };
+    }
+    readPalette();
+
+    const themeObs = new MutationObserver(() => {
+      readPalette();
+      if (reducedMotion) renderFrame(0);
+    });
+    themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+      readPalette();
+      if (reducedMotion) renderFrame(0);
+    });
+
+    let W = 1024;
+    let H = 196;
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let NX = 72;
+    const NY = 18;
+    let field = new Float32Array((NX + 1) * (NY + 1));
+
+    function resize() {
+      const rect = canvas.getBoundingClientRect();
+      W = Math.max(300, Math.round(rect.width));
+      H = Math.max(140, Math.round(rect.height));
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(W * dpr);
+      canvas.height = Math.round(H * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      NX = Math.min(96, Math.max(44, Math.round(W / 18)));
+      field = new Float32Array((NX + 1) * (NY + 1));
+      if (reducedMotion) renderFrame(0);
+    }
+
+    const ro = new ResizeObserver(resize);
+    ro.observe(canvas);
+    resize();
+
+    // Pointer state (normalized [0, 1]) tracked over the entire banner
+    const pointer = { x: 0.5, y: 0.5, active: 0, targetActive: 0, tx: 0.5, ty: 0.5 };
+
+    if (banner) {
+      banner.addEventListener('pointermove', (e) => {
+        const r = canvas.getBoundingClientRect();
+        pointer.tx = (e.clientX - r.left) / r.width;
+        pointer.ty = (e.clientY - r.top) / r.height;
+        pointer.targetActive = 1;
+      });
+      banner.addEventListener('pointerleave', () => {
+        pointer.targetActive = 0;
+      });
+    }
+
+    // Four calm, slowly drifting Gaussian basins across the wide banner + 1 subtle ridge + pointer well
+    function getWells(t) {
+      const wide = W > 820;
+      const sxScale = wide ? 0.115 : 0.175;
+      const wells = [
+        {
+          x: 0.17 + 0.03 * Math.sin(t * 0.08),
+          y: 0.58 + 0.08 * Math.cos(t * 0.065),
+          amp: -1.15,
+          sx: sxScale,
+          sy: 0.34,
+        },
+        {
+          x: 0.43 + 0.035 * Math.cos(t * 0.06 + 1.2),
+          y: 0.44 + 0.09 * Math.sin(t * 0.075 + 0.6),
+          amp: -1.3,
+          sx: sxScale * 1.1,
+          sy: 0.36,
+        },
+        {
+          x: 0.68 + 0.03 * Math.sin(t * 0.07 + 2.5),
+          y: 0.62 + 0.08 * Math.cos(t * 0.085 + 1.8),
+          amp: -1.2,
+          sx: sxScale * 1.05,
+          sy: 0.34,
+        },
+        {
+          x: 0.88 + 0.025 * Math.cos(t * 0.075 + 3.4),
+          y: 0.46 + 0.08 * Math.sin(t * 0.06 + 2.9),
+          amp: -1.05,
+          sx: sxScale * 0.95,
+          sy: 0.33,
+        },
+        // Subtle saddle ridge
+        {
+          x: 0.55 + 0.025 * Math.sin(t * 0.05),
+          y: 0.68 + 0.06 * Math.cos(t * 0.055),
+          amp: 0.48,
+          sx: sxScale * 0.95,
+          sy: 0.3,
+        },
+      ];
+      if (pointer.active > 0.01) {
+        wells.push({
+          x: pointer.x,
+          y: pointer.y,
+          amp: -1.4 * pointer.active,
+          sx: sxScale * 0.9,
+          sy: 0.28,
+        });
+      }
+      return wells;
+    }
+
+    function evalPotential(u, v, wells) {
+      let val = 0.16 * ((u - 0.5) * (u - 0.5) + (v - 0.5) * (v - 0.5));
+      for (let i = 0; i < wells.length; i++) {
+        const w = wells[i];
+        const dx = (u - w.x) / w.sx;
+        const dy = (v - w.y) / w.sy;
+        val += w.amp * Math.exp(-0.5 * (dx * dx + dy * dy));
+      }
+      return val;
+    }
+
+    function evalNegGrad(u, v, wells) {
+      let gx = 0.32 * (u - 0.5);
+      let gy = 0.32 * (v - 0.5);
+      for (let i = 0; i < wells.length; i++) {
+        const w = wells[i];
+        const dx = u - w.x;
+        const dy = v - w.y;
+        const invSx2 = 1 / (w.sx * w.sx);
+        const invSy2 = 1 / (w.sy * w.sy);
+        const e = w.amp * Math.exp(-0.5 * (dx * dx * invSx2 + dy * dy * invSy2));
+        gx += -e * dx * invSx2;
+        gy += -e * dy * invSy2;
+      }
+      return { x: -gx, y: -gy };
+    }
+
+    // Slow, unhurried momentum-descent trajectories (frame-rate independent)
+    const COLOR_KEYS = ['c1', 'c2', 'c3'];
+    const MAX_TRAIL = 80;
+    const seeds = [
+      { u: 0.08, v: 0.26 },
+      { u: 0.54, v: 0.82 },
+      { u: 0.92, v: 0.24 },
+    ];
+
+    function makeAgent(idx, u, v) {
+      return {
+        colorKey: COLOR_KEYS[idx % COLOR_KEYS.length],
+        u,
+        v,
+        vx: 0, // px / sec
+        vy: 0, // px / sec
+        trail: [{ u, v }],
+        stallSec: 0,
+        ageSec: 0,
+      };
+    }
+
+    const agents = seeds.map((s, i) => makeAgent(i, s.u, s.v));
+    let nextClickColor = 0;
+
+    function respawnAgent(a) {
+      const edge = Math.floor(Math.random() * 4);
+      if (edge === 0) {
+        a.u = 0.05 + Math.random() * 0.9;
+        a.v = 0.14 + Math.random() * 0.14;
+      } else if (edge === 1) {
+        a.u = 0.05 + Math.random() * 0.9;
+        a.v = 0.78 + Math.random() * 0.14;
+      } else if (edge === 2) {
+        a.u = 0.03 + Math.random() * 0.06;
+        a.v = 0.18 + Math.random() * 0.68;
+      } else {
+        a.u = 0.91 + Math.random() * 0.06;
+        a.v = 0.18 + Math.random() * 0.68;
+      }
+      a.vx = 0;
+      a.vy = 0;
+      a.trail = [{ u: a.u, v: a.v }];
+      a.stallSec = 0;
+      a.ageSec = 0;
+    }
+
+    if (banner) {
+      banner.addEventListener('click', (e) => {
+        // Ignore clicks on nav links or theme button
+        if (e.target instanceof Element && e.target.closest('a, button')) return;
+        const r = canvas.getBoundingClientRect();
+        const u = Math.min(0.97, Math.max(0.03, (e.clientX - r.left) / r.width));
+        const v = Math.min(0.94, Math.max(0.06, (e.clientY - r.top) / r.height));
+        const slot = nextClickColor % agents.length;
+        nextClickColor += 1;
+        agents[slot] = makeAgent(slot, u, v);
+        if (reducedMotion) {
+          for (let k = 0; k < 90; k++) stepAgents(getWells(0), 1 / 30);
+          renderFrame(0);
+        }
+      });
+    }
+
+    function stepAgents(wells, dt) {
+      // Physical pixel-space damped gradient descent (~12-26 px/sec)
+      const accel = 16.0;
+      const damp = Math.exp(-2.4 * dt);
+      const maxSpeed = 26.0; // px / sec
+      const aspect = W / Math.max(1, H);
+
+      for (let i = 0; i < agents.length; i++) {
+        const a = agents[i];
+        const g = evalNegGrad(a.u, a.v, wells);
+        // Normalize gradient components to isotropic pixel direction
+        const gx = g.x / Math.max(1, aspect * 0.35);
+        const gy = g.y * 0.65;
+        const gMag = Math.hypot(gx, gy);
+        const softMag = gMag > 1e-4 ? Math.tanh(gMag * 0.45) * 2.2 : 0;
+        const fx = gMag > 1e-4 ? (gx / gMag) * softMag : 0;
+        const fy = gMag > 1e-4 ? (gy / gMag) * softMag : 0;
+
+        a.vx = a.vx * damp + fx * accel * dt;
+        a.vy = a.vy * damp + fy * accel * dt;
+
+        const speed = Math.hypot(a.vx, a.vy);
+        if (speed > maxSpeed) {
+          const s = maxSpeed / speed;
+          a.vx *= s;
+          a.vy *= s;
+        }
+
+        a.u = Math.min(0.985, Math.max(0.015, a.u + (a.vx * dt) / Math.max(1, W)));
+        a.v = Math.min(0.95, Math.max(0.05, a.v + (a.vy * dt) / Math.max(1, H)));
+        a.ageSec += dt;
+
+        if (speed < 3.5) a.stallSec += dt;
+        else a.stallSec = Math.max(0, a.stallSec - dt * 1.5);
+
+        const prev = a.trail[a.trail.length - 1];
+        if (!prev || Math.hypot((a.u - prev.u) * W, (a.v - prev.v) * H) > 1.8) {
+          a.trail.push({ u: a.u, v: a.v });
+          if (a.trail.length > MAX_TRAIL) a.trail.shift();
+        }
+
+        if (!reducedMotion && (a.stallSec > 3.6 || a.ageSec > 28)) {
+          respawnAgent(a);
+        }
+      }
+    }
+
+    const LEVELS = [-1.18, -0.94, -0.72, -0.52, -0.34, -0.16, 0.02, 0.2];
+
+    function interp(p1, p2, v1, v2, lvl) {
+      const denom = v2 - v1;
+      const f = Math.abs(denom) < 1e-6 ? 0.5 : (lvl - v1) / denom;
+      return p1 + Math.max(0, Math.min(1, f)) * (p2 - p1);
+    }
+
+    function drawContours(wells) {
+      for (let j = 0; j <= NY; j++) {
+        const v = j / NY;
+        for (let i = 0; i <= NX; i++) {
+          const u = i / NX;
+          field[j * (NX + 1) + i] = evalPotential(u, v, wells);
+        }
+      }
+
+      const dx = W / NX;
+      const dy = H / NY;
+      ctx.strokeStyle = palette.grid;
+      ctx.lineWidth = 0.8;
+      ctx.globalAlpha = 0.62;
+
+      for (let l = 0; l < LEVELS.length; l++) {
+        const lvl = LEVELS[l];
+        ctx.beginPath();
+        for (let j = 0; j < NY; j++) {
+          const y0 = j * dy;
+          const y1 = y0 + dy;
+          const row0 = j * (NX + 1);
+          const row1 = row0 + (NX + 1);
+          for (let i = 0; i < NX; i++) {
+            const v00 = field[row0 + i];
+            const v10 = field[row0 + i + 1];
+            const v11 = field[row1 + i + 1];
+            const v01 = field[row1 + i];
+
+            let mask = 0;
+            if (v00 > lvl) mask |= 1;
+            if (v10 > lvl) mask |= 2;
+            if (v11 > lvl) mask |= 4;
+            if (v01 > lvl) mask |= 8;
+            if (mask === 0 || mask === 15) continue;
+
+            const x0 = i * dx;
+            const x1 = x0 + dx;
+
+            const pts = [];
+            if ((mask & 1) !== ((mask & 2) >> 1)) pts.push([interp(x0, x1, v00, v10, lvl), y0]);
+            if (((mask & 2) >> 1) !== ((mask & 4) >> 2)) pts.push([x1, interp(y0, y1, v10, v11, lvl)]);
+            if (((mask & 8) >> 3) !== ((mask & 4) >> 2)) pts.push([interp(x0, x1, v01, v11, lvl), y1]);
+            if ((mask & 1) !== ((mask & 8) >> 3)) pts.push([x0, interp(y0, y1, v00, v01, lvl)]);
+
+            if (pts.length >= 2) {
+              ctx.moveTo(pts[0][0], pts[0][1]);
+              ctx.lineTo(pts[1][0], pts[1][1]);
+            }
+            if (pts.length === 4) {
+              ctx.moveTo(pts[2][0], pts[2][1]);
+              ctx.lineTo(pts[3][0], pts[3][1]);
+            }
+          }
+        }
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    function drawVectorField(wells) {
+      const stepX = 32;
+      const stepY = 26;
+      const offsetX = (W % stepX) * 0.5 + stepX * 0.5;
+      const offsetY = (H % stepY) * 0.5 + stepY * 0.5;
+      const aspect = W / Math.max(1, H);
+
+      ctx.lineWidth = 0.85;
+      for (let py = offsetY; py < H - 8; py += stepY) {
+        const v = py / H;
+        for (let px = offsetX; px < W - 8; px += stepX) {
+          const u = px / W;
+          const g = evalNegGrad(u, v, wells);
+          const gx = g.x / Math.max(1, aspect * 0.35);
+          const gy = g.y * 0.65;
+          const mag = Math.hypot(gx, gy);
+          if (mag < 1e-4) continue;
+
+          const nx = gx / mag;
+          const ny = gy / mag;
+          const len = Math.min(9.5, 3.2 + mag * 1.1);
+
+          let prox = 0;
+          if (pointer.active > 0.01) {
+            const dist = Math.hypot((u - pointer.x) * aspect, v - pointer.y);
+            prox = Math.max(0, 1 - dist / 1.3) * pointer.active;
+          }
+
+          ctx.strokeStyle = prox > 0.25 ? palette.muted : palette.grid;
+          ctx.globalAlpha = 0.36 + prox * 0.44;
+          ctx.beginPath();
+          ctx.moveTo(px - nx * len * 0.45, py - ny * len * 0.45);
+          ctx.lineTo(px + nx * len * 0.55, py + ny * len * 0.55);
+          ctx.stroke();
+
+          ctx.fillStyle = prox > 0.25 ? palette.muted : palette.grid;
+          ctx.beginPath();
+          ctx.arc(px + nx * len * 0.55, py + ny * len * 0.55, 1.0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    function drawAgents() {
+      for (let i = 0; i < agents.length; i++) {
+        const a = agents[i];
+        const col = palette[a.colorKey];
+        const fadeOut = a.stallSec > 2.0 ? Math.max(0, 1 - (a.stallSec - 2.0) / 1.6) : 1;
+        const n = a.trail.length;
+
+        ctx.lineCap = 'round';
+        for (let k = 1; k < n; k++) {
+          const p0 = a.trail[k - 1];
+          const p1 = a.trail[k];
+          const frac = k / n;
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 0.75 + frac * 0.85;
+          ctx.globalAlpha = frac * 0.72 * fadeOut;
+          ctx.beginPath();
+          ctx.moveTo(p0.u * W, p0.v * H);
+          ctx.lineTo(p1.u * W, p1.v * H);
+          ctx.stroke();
+        }
+
+        ctx.fillStyle = col;
+        ctx.globalAlpha = 0.9 * fadeOut;
+        ctx.beginPath();
+        ctx.arc(a.u * W, a.v * H, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    function renderFrame(t) {
+      ctx.clearRect(0, 0, W, H);
+      const wells = getWells(t);
+      drawContours(wells);
+      drawVectorField(wells);
+      drawAgents();
+    }
+
+    // Seed gentle starting trails (~2.5s of motion) so frame 0 already shows curves
+    for (let k = 0; k < 75; k++) stepAgents(getWells(0), 1 / 30);
+
+    if (reducedMotion) {
+      renderFrame(0);
+      return;
+    }
+
+    let rafId = 0;
+    const t0 = performance.now();
+    let lastNow = t0;
+
+    function tick(now) {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000));
+      lastNow = now;
+      const t = (now - t0) / 1000;
+      const pSmooth = 1 - Math.exp(-5.0 * dt);
+      pointer.x += (pointer.tx - pointer.x) * pSmooth;
+      pointer.y += (pointer.ty - pointer.y) * pSmooth;
+      pointer.active += (pointer.targetActive - pointer.active) * (1 - Math.exp(-3.5 * dt));
+
+      const wells = getWells(t);
+      stepAgents(wells, dt);
+      renderFrame(t);
+      rafId = requestAnimationFrame(tick);
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        cancelAnimationFrame(rafId);
+      } else {
+        lastNow = performance.now();
+        rafId = requestAnimationFrame(tick);
+      }
+    });
+
+    rafId = requestAnimationFrame(tick);
+  })();
+</script>

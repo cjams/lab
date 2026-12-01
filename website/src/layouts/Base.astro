@@ -13,6 +13,7 @@ interface Props {
 const { title, description = 'Experiments, lab notes, and interactive AI research writeups by Connor Davis.' } =
   Astro.props;
 const isDev = import.meta.env.DEV;
+const hasBackdrop = Astro.slots.has('header-backdrop');
 ---
 
 <!doctype html>
@@ -26,52 +27,34 @@ const isDev = import.meta.env.DEV;
     <meta name="description" content={description} />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
-    <script is:inline>
-      (() => {
-        const stored = localStorage.getItem('lab-theme');
-        if (stored === 'light' || stored === 'dark') {
-          document.documentElement.dataset.theme = stored;
-        }
-      })();
-    </script>
   </head>
   <body>
-    <header class="site-header">
-      <a class="mark" href="/">lab.connorjdavis.com</a>
-      <nav class="site-nav" aria-label="Primary">
-        {isDev && <a href="/studio">Studio</a>}
-        <a href="https://www.connorjdavis.com">Substack ↗</a>
-        <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Toggle color theme">
-          Theme
-        </button>
-      </nav>
-    </header>
+    {
+      hasBackdrop ? (
+        <div class="site-banner">
+          <slot name="header-backdrop" />
+          <header class="site-header site-header--over">
+            <a class="mark" href="/">lab.connorjdavis.com</a>
+            <nav class="site-nav" aria-label="Primary">
+              {isDev && <a href="/studio">Studio</a>}
+              <a href="https://www.connorjdavis.com">Substack ↗</a>
+            </nav>
+          </header>
+        </div>
+      ) : (
+        <header class="site-header">
+          <a class="mark" href="/">lab.connorjdavis.com</a>
+          <nav class="site-nav" aria-label="Primary">
+            {isDev && <a href="/studio">Studio</a>}
+            <a href="https://www.connorjdavis.com">Substack ↗</a>
+          </nav>
+        </header>
+      )
+    }
     <slot />
     <footer class="site-footer">
       <span>© {new Date().getFullYear()} Connor Davis</span>
       <a href="https://www.connorjdavis.com">Substack ↗</a>
     </footer>
-    <script is:inline>
-      (() => {
-        const btn = document.getElementById('theme-toggle');
-        if (!btn) return;
-        const currentTheme = () => {
-          const explicit = document.documentElement.dataset.theme;
-          if (explicit === 'dark' || explicit === 'light') return explicit;
-          return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-        };
-        const syncLabel = () => {
-          const t = currentTheme();
-          btn.textContent = t === 'dark' ? 'Light' : 'Dark';
-        };
-        syncLabel();
-        btn.addEventListener('click', () => {
-          const next = currentTheme() === 'dark' ? 'light' : 'dark';
-          document.documentElement.dataset.theme = next;
-          localStorage.setItem('lab-theme', next);
-          syncLabel();
-        });
-      })();
-    </script>
   </body>
 </html>

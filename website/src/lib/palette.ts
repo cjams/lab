@@ -13,13 +13,6 @@ export interface Palette {
   dark: boolean;
 }
 
-function isDarkMode(): boolean {
-  const explicit = document.documentElement.dataset.theme;
-  if (explicit === 'dark') return true;
-  if (explicit === 'light') return false;
-  return matchMedia('(prefers-color-scheme: dark)').matches;
-}
-
 function read(): Palette {
   const s = getComputedStyle(document.documentElement);
   const v = (name: string) => s.getPropertyValue(name).trim();
@@ -29,7 +22,7 @@ function read(): Palette {
     muted: v('--muted'),
     grid: v('--grid'),
     bg: v('--bg'),
-    dark: isDarkMode(),
+    dark: true,
   };
 }
 
