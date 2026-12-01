@@ -13,6 +13,13 @@ export interface Palette {
   dark: boolean;
 }
 
+function isDarkMode(): boolean {
+  const explicit = document.documentElement.dataset.theme;
+  if (explicit === 'dark') return true;
+  if (explicit === 'light') return false;
+  return matchMedia('(prefers-color-scheme: dark)').matches;
+}
+
 function read(): Palette {
   const s = getComputedStyle(document.documentElement);
   const v = (name: string) => s.getPropertyValue(name).trim();
@@ -22,12 +29,12 @@ function read(): Palette {
     muted: v('--muted'),
     grid: v('--grid'),
     bg: v('--bg'),
-    dark: matchMedia('(prefers-color-scheme: dark)').matches,
+    dark: isDarkMode(),
   };
 }
 
 // Canvas/WebGL can't use CSS variables directly; this re-reads them when the
-// color scheme flips.
+// color scheme or manual data-theme attribute flips.
 export function usePalette(): Palette | null {
   const [p, setP] = useState<Palette | null>(null);
   useEffect(() => {
@@ -35,7 +42,12 @@ export function usePalette(): Palette | null {
     const mq = matchMedia('(prefers-color-scheme: dark)');
     const on = () => setP(read());
     mq.addEventListener('change', on);
-    return () => mq.removeEventListener('change', on);
+    const mo = new MutationObserver(on);
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => {
+      mq.removeEventListener('change', on);
+      mo.disconnect();
+    };
   }, []);
   return p;
 }

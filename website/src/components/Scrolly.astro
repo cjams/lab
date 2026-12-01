@@ -19,6 +19,7 @@ const { id } = Astro.props;
   for (const section of document.querySelectorAll<HTMLElement>('[data-scrolly]')) {
     const id = section.dataset.scrolly!;
     const steps = [...section.querySelectorAll<HTMLElement>('.scrolly-steps > .step')];
+    if (steps[0]) steps[0].classList.add('active');
     const io = new IntersectionObserver(
       (entries) => {
         for (const e of entries) {
@@ -28,8 +29,8 @@ const { id } = Astro.props;
           scrollySteps.setKey(id, i);
         }
       },
-      // A step is active while it crosses the vertical middle of the viewport.
-      { rootMargin: '-50% 0px -50% 0px' },
+      // A step is active while it crosses the middle band of the viewport.
+      { rootMargin: '-45% 0px -45% 0px' },
     );
     steps.forEach((s) => io.observe(s));
   }

@@ -7,22 +7,24 @@ const papers = (await getCollection('papers', (p) => import.meta.env.DEV || !p.d
 );
 ---
 
-<Base title="Lab · Connor Davis">
+<Base title="lab.connorjdavis.com">
   <main class="index">
-    <h1>Lab</h1>
-    <p class="lede">
-      Interactive writeups of AI research. The essays live on
-      <a href="https://www.connorjdavis.com">Substack</a>; the figures you can play with live here.
-    </p>
-    <ol>
+    <ol class="index-list">
       {
         papers.map((p) => (
           <li>
             <a href={`/papers/${p.id}/`}>
-              <time datetime={p.data.date.toISOString()}>
-                {p.data.date.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' })}
-                {p.data.draft && ' · draft'}
-              </time>
+              <div class="entry-meta">
+                <time datetime={p.data.date.toISOString()}>
+                  {p.data.date.toLocaleDateString('en-US', {
+                    year: 'numeric',
+                    month: 'short',
+                    day: 'numeric',
+                    timeZone: 'UTC',
+                  })}
+                  {p.data.draft && ' · Draft'}
+                </time>
+              </div>
               <h2>{p.data.title}</h2>
               {p.data.subtitle && <p>{p.data.subtitle}</p>}
             </a>

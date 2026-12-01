@@ -1,0 +1,101 @@
+---
+title: Exploring Layer-wise Attention
+date: 2026-11-25
+kind: writeup
+outcome: mixed
+draft: false
+---
+
+import Figure from '../../components/Figure.astro';
+import DepthAttentionAnim from '../../viz/DepthAttentionAnim.tsx';
+import NHeadsAblation from '../../viz/NHeadsAblation.tsx';
+import PhaseAComparison from '../../viz/PhaseAComparison.tsx';
+import PhaseBComparison from '../../viz/PhaseBComparison.tsx';
+import RelatedWorkDiagrams from '../../viz/RelatedWorkDiagrams.tsx';
+
+The other day I was looking at logit lens output and noticed that a few of the layers before the final one had the correct next token, while the final layer did not. Not only were the last few prior layers' top-1 prediction correct, those layers were much more confident than the last one.
+
+Remember that standard transformer-based LLMs process inputs one layer at a time, with each layer reading from and writing to a shared residual stream. This can be expressed in the following equation:
+
+$$
+h_{l+1} = h_{l} + f_{l}(h_{l})
+$$
+
+where $h_{l} \in \R^d$ is the residual stream activation at layer $l$ and $f_{l}$ is the nonlinear transformer block at layer $l$. If we expand this recurrent sum, we get
+
+$$
+h_{l+1} = h_0 + \sum_{i=0}^{i=L} f_{i}(h_{i})
+$$
+
+Note that this sum weighs the contribution from each prior layer equally, with each weight equal to 1. Given my prior observations that a few layers before the last one contained the correct top-1 token and the final one did not, I wondered if replacing the last $N$ fixed-weight "layer coefficients" with  learned attention weights might yield lower perplexity relative to the standard fixed-weight design because it would allow for a more direct path for activations to be routed from the last $N$ layers to contribute to the final logits. 
+
+## Layer-wise Attention Design
+
+<Figure width="text">
+  <DepthAttentionAnim client:visible />
+  <Fragment slot="caption">
+    Placement of Multi-Head Depth Attention on a standard Transformer.
+    In this schematic, attention is applied to the last $N = 4$
+    residual states ($K, V$) and queries from the final layer ($Q_t$) right before final
+    RMSNorm and unembedding, leaving layers $0 \dots L-1$ untouched.
+  </Fragment>
+</Figure>
+
+I added an attention block in between the last layer and the final norm/unembedding. Each query is per token and is based on the final layer representation. Each of the $N$ keys is the prior $N$ representations of the corresponding query token. The $W_v$ used was identity, so this attention scheme acted as a pure router between layers.
+
+## Evaluation
+
+I tested this setup on 4 different models: Gemma-3-1B, Gemma-3-4B, Qwen3-8B, and OLMo-3-7B. Each were trained against 65k tokens from the OLMo mid-training dataset (specifically `ingredient1-code-meta-reasoning` from `allenai/dolma3_dolmino_mix-100B-1125`) using 64 steps with 1024 tokens per step. Then each were evaluated for the change in perplexity over the standard baseline on a held-out validation set of 16k tokens, also from `ingredient1-code-meta-reasoning`. I also swept the number of heads to see if allowing for each head to learn different depths impacted performance:
+
+<Figure width="wide">
+  <NHeadsAblation client:visible />
+  <Fragment slot="caption">
+   `n_heads` ablation on frozen transformer backbones at constant Q/K parameter budget per model (~2.6M for Gemma-3, ~4.2M for Qwen3 / OLMo-3) over $N = 8$ layers.
+  </Fragment>
+</Figure>
+
+Interestingly, the non-OLMo models show a clear improvement trend while OLMo itself doesn't improve over baseline at all. This is likely because the OLMo dataset is in-distribution for OLMo and OLMo has already learned optimal representations for it. 
+
+The attention router does appear to improve over the baseline transformer, at least for the code reasoning dataset that was tested during validation. Bigger models and more diverse datasets are needed before drawing strong conclusions here though.
+
+The improved OOD performance appears to be similar in spirit to other fine-tuning approaches like LoRA. To measure this I tested Qwen3-8B on downstream tasks like MMLU and ARC-Challenge. To see how they compare, I used Qwen3-8B with attention routing, LoRA, and an MLP control. The LoRA was rank-32 and applied to the last 8 layers. Rank 32 was chosen to parameter match the attention router, so it may not be optimal for the downstream tasks. The MLP is a parameter-matched MLP applied only to the last layer residual activation to control for improvements via non-linear transformations versus convex routing across the previous 8 layers at approximately the same parameter count:
+
+<Figure width="wide">
+  <PhaseAComparison client:visible />
+  <Fragment slot="caption">
+    Matched ~4.2M-parameter comparison on frozen `Qwen3-8B` trained on `ingredient1-code-meta-reasoning`
+    and evaluated on held-out validation tokens plus zero-shot MMLU and ARC-Challenge.
+  </Fragment>
+</Figure>
+
+As you can see the effect on downstream tasks MMLU and ARC-Challenge is minimal across all three variants, however the MLP and LoRA slightly edge out over the attention router for MMLU and attention slightly beat them for ARC (even though it is the same as base in that case). All in all, there would need to be more models and downstream tasks tested to see which performs best (alongside an optimal-rank LoRA).
+
+## Related Work
+The layer-wise attention router proposed here is similar in spirit to other work that I learned about in the process of working on this. The first is Kimi's [Attention Residuals](https://arxiv.org/abs/2603.15031). Attention residuals learn attention scores over _every_ prior component that writes into the residual stream. Each distinct MLP and attention block uses a single head with a learned query (one query shared across all tokens rather than per-token like the attention router described above) that attends over prior layer components' outputs. A more scalable variant of this is Block Attention Residuals, where layers in each block use standard, fixed-weight residual routing, and residual outputs between blocks are learned via attention.
+
+Another approach is Google's [DeepCrossAttention](https://arxiv.org/abs/2502.06785) (DCA). At each layer, DCA creates a stack of prior layer outputs (specifically the attention and MLP outputs without the residual stream input). It learns a single vector+bias of these "diff" outputs that is not necessarily a convex combination (DCA uses ReLU rather than a softmax, unlike the attention router from this post and Kimi's AttnRes). Each one of these vector+bias modules (called "GRN-v3") produce distinct depth mixtures fed as input to each attention block's Q/K/V matrices.
+
+<Figure width="wide">
+  <RelatedWorkDiagrams />
+  <Fragment slot="caption">
+    Layer-wise depth views of Block AttnRes (left) and DeepCrossAttention (right).
+    Block AttnRes runs single-head softmax attention over block sums before each sublayer,
+    while DCA gates individual per-layer diffs into separate Q, K, and V mixtures via three
+    `GRN-v3` modules.
+  </Fragment>
+</Figure>
+
+Below is a comparison of pre-training the Last-N Readout from scratch versus Block AttnRes and DCA implementations at the same parameter and token budget. You can see that the Last-N readout recovers most of the perplexity gains relative to Block AttnRes in about 35% less (eager) wall clock time. DCA still beats both handily in terms of perplexity but is quite a bit slower (again based on an eager/unfused implementation).
+
+<Figure width="wide">
+  <PhaseBComparison client:visible />
+  <Fragment slot="caption">
+    From-scratch `12L / 512d` comparison (~64M params, `30.02M` tokens, `seed = 42`)
+    using verbatim implementations of Block AttnRes and DeepCrossAttention (GRN-v3).
+  </Fragment>
+</Figure>
+
+## Limitations
+The work here is a quick and dirty implementation I worked on just to see if my original idea of attention applied layer-wise had any legs. Before drawing any major conclusions, there would need to be more testing at larger scales and more diverse datasets. Even if more datasets on downstream tasks were included, it seems unlikely from this data that Last-N readout would beat an optimized DCA (especially in a fused-kernel scenario).
+
+

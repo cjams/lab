@@ -11,6 +11,6 @@ const { paper } = Astro.props;
 const { Content } = await render(paper);
 ---
 
-<Paper {...paper.data}>
+<Paper slug={paper.id} {...paper.data}>
   <Content />
 </Paper>

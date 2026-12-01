@@ -1,0 +1,27 @@
+---
+import '@fontsource-variable/inter';
+import '@fontsource-variable/jetbrains-mono';
+import '../styles/global.css';
+import StudioApp from './StudioApp.tsx';
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Studio · Connor Davis Lab</title>
+    <script is:inline>
+      (() => {
+        const stored = localStorage.getItem('lab-theme');
+        if (stored === 'light' || stored === 'dark') {
+          document.documentElement.dataset.theme = stored;
+        }
+      })();
+    </script>
+  </head>
+  <body class="studio-body">
+    <StudioApp client:only="react" />
+  </body>
+</html>

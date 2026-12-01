@@ -2,25 +2,41 @@
 import Base from './Base.astro';
 
 interface Props {
+  slug?: string;
   title: string;
   subtitle?: string;
   date: Date;
   abstract?: string;
+  kind?: 'writeup' | 'note';
+  outcome?: 'positive' | 'negative' | 'mixed' | 'rediscovered';
+  models?: string[];
+  code?: string;
   substack?: string;
 }
-const { title, subtitle, date, abstract, substack } = Astro.props;
+
+const { slug, title, subtitle, date, abstract, kind, outcome, models, code, substack } = Astro.props;
 const fmt = date.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
+const isDev = import.meta.env.DEV;
+
+const OUTCOME_LABEL: Record<string, string> = {
+  positive: 'Positive result',
+  negative: 'Negative result',
+  mixed: 'Mixed result',
+  rediscovered: 'Independent reproduction',
+};
 ---
 
-<Base title={title} description={abstract ?? subtitle}>
+<Base title={`${title} · Connor Davis Lab`} description={abstract ?? subtitle}>
   <article class="paper">
     <header class="paper-head">
       <h1>{title}</h1>
       {subtitle && <p class="subtitle">{subtitle}</p>}
       <div class="meta">
-        <span>Connor Davis</span>
         <time datetime={date.toISOString()}>{fmt}</time>
-        {substack && <a href={substack}>Discuss on Substack ↗</a>}
+        {models && models.length > 0 && <span>{models.join(', ')}</span>}
+        {code && <a href={code}>Code ↗</a>}
+        {substack && <a href={substack}>Substack ↗</a>}
+        {isDev && slug && <a href={`/studio?slug=${encodeURIComponent(slug)}`}>Edit in Studio</a>}
       </div>
       {abstract && <p class="abstract">{abstract}</p>}
     </header>
