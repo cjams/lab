@@ -19,7 +19,7 @@ Requires Node >= 22.12 (pinned in `.node-version`).
 ## Write a paper
 
 Copy `src/content/papers/anatomy-of-a-writeup.mdx` to a new `<slug>.mdx`. It
-appears at `/papers/<slug>/`. Frontmatter: `title`, `subtitle`, `date`,
+appears at `/posts/<slug>/`. Frontmatter: `title`, `subtitle`, `date`,
 `abstract`, `substack` (companion post URL), `draft`.
 
 Building blocks:

@@ -13,7 +13,7 @@ const papers = (await getCollection('papers', (p) => import.meta.env.DEV || !p.d
       {
         papers.map((p) => (
           <li>
-            <a href={`/papers/${p.id}/`}>
+            <a href={`/posts/${p.id}/`}>
               <div class="entry-meta">
                 <time datetime={p.data.date.toISOString()}>
                   {p.data.date.toLocaleDateString('en-US', {

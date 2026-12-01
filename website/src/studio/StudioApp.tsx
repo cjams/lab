@@ -333,7 +333,7 @@ export default function StudioApp() {
             Reload
           </button>
           {slug && (
-            <a className="studio-link" href={`/papers/${slug}/`} target="_blank" rel="noreferrer">
+            <a className="studio-link" href={`/posts/${slug}/`} target="_blank" rel="noreferrer">
               Open page ↗
             </a>
           )}
@@ -425,7 +425,7 @@ export default function StudioApp() {
               <iframe
                 key={`${slug}-${previewKey}`}
                 title="Live post preview"
-                src={`/papers/${slug}/`}
+                src={`/posts/${slug}/`}
                 className="studio-iframe"
               />
             </div>
