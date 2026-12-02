@@ -174,12 +174,38 @@ img { max-width: 100%; height: auto; }
   max-width: 65ch;
   margin: 0.5rem 0;
 }
-.paper h2, .paper h3 { font-family: var(--sans); letter-spacing: -0.02em; line-height: 1.25; }
+.paper h2, .paper h3, .paper h4 { font-family: var(--sans); letter-spacing: -0.02em; line-height: 1.25; }
 .paper h2 { font-size: var(--text-heading); font-weight: 650; margin: 1.75rem 0 0.3rem; }
 .paper h3 { font-size: var(--text-body); font-weight: 650; margin: 1.25rem 0 0.2rem; }
-.paper h2 + p, .paper h3 + p,
-.paper h2 + ul, .paper h3 + ul,
-.paper h2 + ol, .paper h3 + ol { margin-top: 0.15rem; }
+.paper h4 { font-size: 1rem; font-weight: 650; color: var(--muted); margin: 1.1rem 0 0.15rem; }
+.paper h2 + p, .paper h3 + p, .paper h4 + p,
+.paper h2 + ul, .paper h3 + ul, .paper h4 + ul,
+.paper h2 + ol, .paper h3 + ol, .paper h4 + ol { margin-top: 0.15rem; }
+
+.paper blockquote {
+  margin: 1rem 0;
+  padding: 0.15rem 0 0.15rem 1rem;
+  border-left: 2px solid var(--grid);
+  color: var(--muted);
+}
+.paper blockquote p { margin: 0.4rem 0; }
+.paper blockquote p:first-child { margin-top: 0; }
+.paper blockquote p:last-child { margin-bottom: 0; }
+
+.paper p > img,
+.paper video {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 1.25rem auto;
+  border-radius: 8px;
+  border: 1px solid var(--grid);
+}
+figure.fig .fig-body img {
+  display: block;
+  margin: 0 auto;
+  border-radius: 6px;
+}
 
 /* ------------------------------------------------------------- title block */
 .paper-head { padding-block: 2rem 1.25rem; }
