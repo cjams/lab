@@ -9,9 +9,15 @@ import '../styles/global.css';
 interface Props {
   title: string;
   description?: string;
+  stickyHeader?: boolean;
+  stickyTitle?: string;
 }
-const { title, description = 'Experiments, lab notes, and interactive AI research writeups by Connor Davis.' } =
-  Astro.props;
+const {
+  title,
+  description = 'Experiments, lab notes, and interactive AI research writeups by Connor Davis.',
+  stickyHeader = false,
+  stickyTitle,
+} = Astro.props;
 const isDev = import.meta.env.DEV;
 const hasBackdrop = Astro.slots.has('header-backdrop');
 ---
@@ -41,6 +47,28 @@ const hasBackdrop = Astro.slots.has('header-backdrop');
               <a href="https://www.connorjdavis.com">Substack ↗</a>
             </nav>
           </header>
+        </div>
+      ) : stickyHeader ? (
+        <div class="site-header-sticky">
+          <header class="site-header">
+            <div class="site-header-brand">
+              <a class="mark" href="/">lab.connorjdavis.com</a>
+              {stickyTitle && (
+                <span class="site-header-title" id="sticky-post-title" aria-hidden="true">
+                  <span class="site-header-sep">/</span>
+                  <span class="site-header-title-text">{stickyTitle}</span>
+                </span>
+              )}
+            </div>
+            <nav class="site-nav" aria-label="Primary">
+              {isDev && <a href="/studio">Studio</a>}
+              <a href="/about">About</a>
+              <a href="https://www.connorjdavis.com">Substack ↗</a>
+            </nav>
+          </header>
+          <div class="read-progress" aria-hidden="true">
+            <div class="read-progress-bar" id="read-progress-bar"></div>
+          </div>
         </div>
       ) : (
         <header class="site-header">
